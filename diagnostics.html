@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体調ノート 保存データ確認</title>
+<style>
+:root{--pink:#d982a4;--deep:#a94f76;--pale:#fff3f7;--line:#efd2de;--ink:#59434d}
+*{box-sizing:border-box}body{margin:0;padding:20px;background:#fff8fb;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;line-height:1.6}
+main{max-width:720px;margin:auto}.card{background:white;border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+h1{font-size:22px;color:var(--deep)}h2{font-size:17px;color:var(--deep);margin-top:0}
+button{border:0;border-radius:11px;padding:12px 16px;background:var(--pink);color:white;font-size:15px;font-weight:bold;margin:6px 6px 6px 0}
+.secondary{background:white;color:var(--deep);border:1px solid var(--line)}
+.stat{font-size:26px;font-weight:bold;color:var(--deep)}.muted{font-size:13px;color:#876f79}
+ul{padding-left:22px}li{margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff3f7;padding:12px;border-radius:10px;max-height:280px;overflow:auto}
+.good{color:#26734d}.warn{color:#9b5a19}
+</style>
+</head>
+<body><main>
+<h1>🌸 わたしの体調ノート｜保存データ確認</h1>
+<p>このページは、同じサイト内に保存されているデータを<strong>読むだけ</strong>で確認します。データの変更・削除は行いません。</p>
+<div class="card">
+<h2>確認結果</h2>
+<div>保存されている記録の日数</div><div class="stat" id="count">確認中…</div>
+<div id="message" class="muted" aria-live="polite"></div>
+<div class="actions">
+<button id="refresh" class="secondary" type="button">もう一度確認</button>
+<button id="download" type="button" disabled>見つかった記録をJSONで保存</button>
+</div>
+<p class="muted">JSONには健康情報が含まれます。保存したファイルは他人に共有せず、安全な場所に保管してください。</p>
+</div>
+<div class="card"><h2>見つかった日付</h2><ul id="dates"><li>確認中…</li></ul></div>
+<div class="card"><h2>保存領域の情報</h2><div id="storage"></div></div>
+<div class="card"><h2>診断用メモ</h2><pre id="details">確認中…</pre></div>
+</main>
+<script>
+(function(){
+ let snapshot={};
+ const $=id=>document.getElementById(id);
+ function scan(){
+   snapshot={}; const keys=[];
+   try{
+     for(let i=0;i<localStorage.length;i++){
+       const key=localStorage.key(i);
+       if(key && key.startsWith('healthnote_')){
+         const raw=localStorage.getItem(key);
+         try{snapshot[key.slice('healthnote_'.length)]=JSON.parse(raw);keys.push(key);}
+         catch(e){snapshot[key.slice('healthnote_'.length)]={_parseError:true,_raw:raw};keys.push(key);}
+       }
+     }
+     const dates=Object.keys(snapshot).sort();
+     $('count').textContent=dates.length+'日分';
+     $('message').textContent=dates.length?'このページと同じ保存領域に記録データが見つかりました。':'healthnote_ で始まる記録データは見つかりませんでした。';
+     $('message').className=dates.length?'good':'warn';
+     $('dates').innerHTML=dates.length?dates.map(d=>'<li>'+escapeHtml(d)+(snapshot[d]?(' — '+Object.keys(snapshot[d]).length+'項目'):'')+'</li>').join(''):'<li>該当データなし</li>';
+     $('download').disabled=!dates.length;
+     let bytes=0;keys.forEach(k=>{const v=localStorage.getItem(k);if(v)bytes+=new Blob([v]).size;});
+     $('storage').textContent='localStorage全体の項目数：'+localStorage.length+'件／体調ノートの記録キー：'+keys.length+'件／記録データの概算サイズ：'+bytes+' bytes';
+     $('details').textContent=JSON.stringify({page:location.href,origin:location.origin,scanTime:new Date().toISOString(),localStorageLength:localStorage.length,healthNoteKeys:keys,datesFound:dates,recordDataBytes:bytes},null,2);
+   }catch(e){
+     $('count').textContent='確認できません';
+     $('message').textContent='保存領域を読み取れませんでした：'+e;
+     $('dates').innerHTML='<li>確認できません</li>';
+     $('download').disabled=true;
+   }
+ }
+ function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ $('refresh').addEventListener('click',scan);
+ $('download').addEventListener('click',()=>{
+   const blob=new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'});
+   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='体調ノート_救出データ.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ scan();
+})();
+</script>
+</body></html>
