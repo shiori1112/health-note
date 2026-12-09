@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体調ノート Drive接続テスト</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:680px;margin:24px auto;padding:0 16px;color:#333;line-height:1.65;background:#fff9fc}
+h1{font-size:1.35rem;color:#a64f7b}.box{background:white;border:1px solid #f0d8e4;border-radius:14px;padding:16px;margin:14px 0}
+button{font-size:16px;min-height:46px;padding:10px 16px;border:0;border-radius:10px;background:#bd6e95;color:white;margin:6px 6px 6px 0}
+button:disabled{opacity:.45}#status{white-space:pre-wrap;background:#fff4f8;padding:12px;border-radius:10px;min-height:80px}.small{font-size:13px;color:#666}
+</style><script src="https://accounts.google.com/gsi/client" async defer></script></head>
+<body>
+<h1>🌸 わたしの体調ノート｜Google Drive接続テスト</h1>
+<div class="box">
+<p>このページは接続確認専用です。実際の体調記録は使わず、テスト用の短い文章だけをDriveに保存します。</p>
+<p class="small">Googleの許可画面では、体調ノート用ファイルの作成・利用を許可してください。アクセストークンはこのページを開いている間だけメモリ上に保持し、保存しません。</p>
+<button id="connect">① Googleアカウントに接続</button>
+<button id="test" disabled>② テスト保存・読み戻し</button></div>
+<div class="box"><strong>結果</strong><div id="status" aria-live="polite">まだ接続していません。</div></div>
+<p class="small">成功するとDrive内に「わたしの体調ノート_接続テスト」フォルダとテスト用JSONファイルが作成されます。不要ならテスト後にDriveから削除できます。</p>
+<script>
+(() => {
+const CLIENT_ID = "674910211869-ukd8ea5nko5540a7jprhu0073oe1oj3a.apps.googleusercontent.com";
+const SCOPE = "https://www.googleapis.com/auth/drive.file";
+const status = document.getElementById("status"), connectBtn = document.getElementById("connect"), testBtn = document.getElementById("test");
+let accessToken = null;
+function log(s){status.textContent += "\n" + s;}
+function msg(e){return e && e.message ? e.message : String(e);}
+function waitForGoogle(){return new Promise((resolve,reject)=>{let n=0;const t=setInterval(()=>{if(window.google&&google.accounts&&google.accounts.oauth2){clearInterval(t);resolve();}else if(++n>50){clearInterval(t);reject(new Error("Google認証ライブラリを読み込めません。ページを再読み込みしてください。"));}},100);});}
+async function drive(path, options={}){const r=await fetch("https://www.googleapis.com/drive/v3/"+path,{...options,headers:{Authorization:"Bearer "+accessToken,...(options.headers||{})}});if(!r.ok)throw new Error("Drive API "+r.status+": "+(await r.text()).slice(0,400));return r;}
+connectBtn.addEventListener("click",async()=>{
+connectBtn.disabled=true;status.textContent="Google認証ライブラリを確認しています…";
+try{await waitForGoogle();const tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:(r)=>{
+if(r.error){log("接続できませんでした: "+r.error);connectBtn.disabled=false;return;}
+accessToken=r.access_token;testBtn.disabled=false;log("Googleアカウントへの接続に成功しました。");log("次に「② テスト保存・読み戻し」を押してください。");
+},error_callback:(e)=>{log("認証画面を完了できませんでした: "+(e.message||e.type));connectBtn.disabled=false;}});
+tc.requestAccessToken({prompt:"consent"});
+}catch(e){log("エラー: "+msg(e));connectBtn.disabled=false;}
+});
+testBtn.addEventListener("click",async()=>{
+testBtn.disabled=true;log("Driveにテスト用フォルダを作成しています…");
+try{
+const fr=await drive("files?fields=id,name",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"わたしの体調ノート_接続テスト",mimeType:"application/vnd.google-apps.folder"})});
+const folder=await fr.json();log("フォルダ作成成功: "+folder.name);
+const sample={purpose:"Google Drive接続テスト",createdAt:new Date().toISOString(),message:"これはテスト用データです。実際の体調記録ではありません。"};
+const form=new FormData();form.append("metadata",new Blob([JSON.stringify({name:"接続テスト.json",mimeType:"application/json",parents:[folder.id]})],{type:"application/json"}));form.append("file",new Blob([JSON.stringify(sample,null,2)],{type:"application/json"}));
+const ur=await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",{method:"POST",headers:{Authorization:"Bearer "+accessToken},body:form});
+if(!ur.ok)throw new Error("ファイル保存エラー "+ur.status+": "+(await ur.text()).slice(0,400));
+const file=await ur.json();log("保存成功: "+file.name);log("保存したファイルを読み戻しています…");
+const rr=await drive("files/"+encodeURIComponent(file.id)+"?alt=media");const back=await rr.json();
+if(back.message!==sample.message)throw new Error("読み戻した内容が保存時と一致しません。");
+log("読み戻し成功！保存した内容も一致しました。");log("🎉 接続・保存・読み戻しテストはすべて成功です。");log("Driveのフォルダ名: "+folder.name);
+}catch(e){log("テスト失敗: "+msg(e));testBtn.disabled=false;}
+});
+})();
+</script></body></html>
