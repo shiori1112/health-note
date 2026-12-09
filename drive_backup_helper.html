@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体調ノート Driveバックアップ</title>
+<style>
+:root{--pink:#d982a4;--deep:#a94f76;--pale:#fff3f7;--line:#efd2de;--ink:#59434d}
+*{box-sizing:border-box}body{margin:0;background:#fff7fa;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",sans-serif;padding:20px}
+main{max-width:620px;margin:auto}.card{background:white;border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
+h1{font-size:21px;color:var(--deep)}h2{font-size:17px;color:var(--deep)}
+button{border:0;border-radius:12px;padding:12px 15px;font:inherit;margin:5px 4px 5px 0;background:var(--pink);color:white;font-weight:700}
+button.secondary{background:white;color:var(--deep);border:1px solid var(--line)}
+.status{font-size:14px;line-height:1.7;white-space:pre-wrap;background:var(--pale);padding:12px;border-radius:12px;margin-top:12px}
+small{color:#967d87;line-height:1.6;display:block}input{font:inherit}
+</style></head><body><main>
+<h1>🌸 わたしの体調ノート</h1><p>Google Drive バックアップ（安全確認用ページ）</p>
+<div class="card"><h2>① この端末の記録</h2><p id="localCount">確認中…</p><button id="connect">Googleアカウントに接続</button><button id="backup">Driveにバックアップ</button><div id="status" class="status" aria-live="polite">まだ接続していません。</div></div>
+<div class="card"><h2>② Driveから復元</h2><button id="restore" class="secondary">バックアップを確認して復元</button><small>復元は既存の記録を消さず、同じ日付がある場合はこの端末の記録を優先します。復元前に確認画面を表示します。</small></div>
+<div class="card"><small>このページは既存アプリとは別のテスト用ページです。アプリ本体の保存処理は変更しません。体調記録はこのGitHubページのブラウザ内保存領域から読み取ります。Google Driveには専用フォルダ「わたしの体調ノート」とファイル「体調記録_バックアップ.json」を作成します。</small></div>
+</main>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+(() => {
+const CLIENT_ID='674910211869-ukd8ea5nko5540a7jprhu0073oe1oj3a.apps.googleusercontent.com';
+const SCOPE='https://www.googleapis.com/auth/drive.file';
+const FOLDER='わたしの体調ノート', FILE='体調記録_バックアップ.json';
+let token='', tokenClient=null, folderId='', fileId='';
+const $=id=>document.getElementById(id);
+const say=t=>$('status').textContent=t;
+function readLocal(){
+ const out={};
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i);
+  if(k && k.startsWith('healthnote_')){
+   const date=k.slice('healthnote_'.length);
+   try{const v=JSON.parse(localStorage.getItem(k));if(v&&typeof v==='object'&&!Array.isArray(v))out[date]=v;}catch(e){}
+  }
+ }
+ return out;
+}
+function refreshCount(){const r=readLocal();$('localCount').textContent=`このブラウザに ${Object.keys(r).length} 日分の記録があります。`;}
+async function api(path,opts={}){const r=await fetch('https://www.googleapis.com/drive/v3/'+path,{...opts,headers:{Authorization:'Bearer '+token,...(opts.headers||{})}});if(!r.ok)throw new Error('Google Drive API '+r.status+' '+(await r.text()).slice(0,250));return r.status===204?null:r.json();}
+async function findFolder(){
+ const q=`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+ const x=await api('files?q='+encodeURIComponent(q)+'&fields=files(id,name)');
+ folderId=x.files?.[0]?.id||'';
+ if(!folderId){const x=await api('files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:FOLDER,mimeType:'application/vnd.google-apps.folder'})});folderId=x.id;}
+}
+async function findFile(){
+ const q=`'${folderId}' in parents and name='${FILE}' and trashed=false`;
+ const x=await api('files?q='+encodeURIComponent(q)+'&fields=files(id,name,modifiedTime)');
+ fileId=x.files?.[0]?.id||'';
+}
+function connect(){
+ if(!window.google?.accounts?.oauth2){say('Googleログイン機能を読み込み中です。数秒待ってから再度お試しください。');return;}
+ tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:async r=>{
+  if(r.error){say('接続できませんでした：'+r.error);return;}
+  token=r.access_token;say('Googleアカウントに接続しました。次に「Driveにバックアップ」を押してください。');
+ }});
+ tokenClient.requestAccessToken({prompt:'consent'});
+}
+async function backup(){
+ if(!token){say('先にGoogleアカウントに接続してください。');return;}
+ try{
+  const data=readLocal(),count=Object.keys(data).length;
+  if(!count&&!confirm('この端末に記録が見つかりません。空のバックアップを作成しますか？'))return;
+  say('バックアップを準備しています…');
+  await findFolder();await findFile();
+  const body=JSON.stringify({format:'health-note-backup-v1',updatedAt:new Date().toISOString(),records:data},null,2);
+  const boundary='healthnote_'+Date.now();
+  const metadata={name:FILE,mimeType:'application/json',...(fileId?{}:{parents:[folderId]})};
+  const multipart='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+body+'\r\n--'+boundary+'--';
+  const url=fileId?`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`:'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+  const res=await fetch(url,{method:fileId?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body:multipart});
+  if(!res.ok)throw new Error('アップロード失敗 '+res.status+' '+(await res.text()).slice(0,200));
+  const saved=await res.json();fileId=saved.id;
+  say(`バックアップ成功！\n${count}日分の記録をGoogle Driveに保存しました。\n保存先：${FOLDER}/${FILE}\n${new Date().toLocaleString('ja-JP')}`);
+ }catch(e){say('バックアップに失敗しました。\n'+e.message+'\n端末内の記録は変更していません。再接続後にもう一度お試しください。');}
+}
+async function restore(){
+ if(!token){say('先にGoogleアカウントに接続してください。');return;}
+ try{
+  await findFolder();await findFile();if(!fileId){say('Driveにバックアップファイルがありません。');return;}
+  const r=await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,{headers:{Authorization:'Bearer '+token}});
+  if(!r.ok)throw new Error('読み込み失敗 '+r.status);
+  const data=await r.json(),remote=data.records;
+  if(!remote||typeof remote!=='object'||Array.isArray(remote))throw new Error('バックアップ形式を確認できません。');
+  const local=readLocal(),dates=Object.keys(remote).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&remote[d]&&typeof remote[d]==='object');
+  const add=dates.filter(d=>!Object.prototype.hasOwnProperty.call(local,d)).length;
+  const conflict=dates.length-add;
+  if(!confirm(`Driveのバックアップ：${dates.length}日分\nこの端末に追加：${add}日分\n同じ日付がある記録：${conflict}日分（端末側を優先）\n\n復元を実行しますか？`))return;
+  let written=0;
+  for(const d of dates){if(!Object.prototype.hasOwnProperty.call(local,d)){localStorage.setItem('healthnote_'+d,JSON.stringify(remote[d]));written++;}}
+  refreshCount();say(`復元しました。\n新しく追加：${written}日分\n既存の同日記録は端末側を残しました。\nアプリ本体を再読み込みすると反映されます。`);
+ }catch(e){say('復元に失敗しました。\n'+e.message+'\n端末内の記録は変更していません。');}
+}
+$('connect').onclick=connect;$('backup').onclick=backup;$('restore').onclick=restore;refreshCount();
+})();
+</script></body></html>
