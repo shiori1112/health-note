@@ -85,17 +85,17 @@ const medNames={lesiton1:'Lesiton（1回目）',lesiton2:'Lesiton（2回目）',
 const today=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 $('recordDate').value=today();let viewMonth=new Date();
 const storageKey=d=>'healthnote_'+d;
-function records(){let out={};for(let i=0;i<localStorage.length;i++){let k=localStorage.key(i);if(k.startsWith('healthnote_'))try{out[k.slice(11)]=JSON.parse(localStorage.getItem(k))}catch(e){}}return out}
+function records(){let out={};for(let i=0;i<localStorage.length;i++){let k=localStorage.key(i);if(k&&/^healthnote_\d{4}-\d{2}-\d{2}$/.test(k))try{let v=JSON.parse(localStorage.getItem(k));if(v&&typeof v==='object'&&!Array.isArray(v))out[k.slice(11)]=v}catch(e){}}return out}
 function read(){let o={};fields.forEach(id=>{let e=$(id);o[id]=e.type==='checkbox'?e.checked:(['place','tempMax','tempMin','pressure'].includes(id)?e.textContent:e.value)});return o}
 function fill(o){fields.forEach(id=>{let e=$(id),v=o?.[id];if(e.type==='checkbox')e.checked=!!v;else if(['place','tempMax','tempMin','pressure'].includes(id))e.textContent=v||(id==='place'?'未取得':'—');else if(e)e.value=v!==undefined?v:(id==='bowelCount'?'0':'')});$('bowelCount').textContent=$('bowelCount').value||'0';updateFeelingButtons();weatherMarks()}
 function updateFeelingButtons(){document.querySelectorAll('.feeling-btn').forEach(b=>{let selected=b.dataset.feeling===($('tempFeeling')?.value||'');b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',selected?'true':'false')})}
 document.querySelectorAll('.feeling-btn').forEach(b=>b.addEventListener('click',()=>{let input=$('tempFeeling');input.value=input.value===b.dataset.feeling?'':b.dataset.feeling;updateFeelingButtons();save(true);$('saveStatus').textContent='体感温度を記録しました 🌸'}));
-function save(silent=false){localStorage.setItem(storageKey($('recordDate').value),JSON.stringify(read()));if(!silent)$('saveStatus').textContent='保存しました 🌸';renderAll()}
-function load(){let s=localStorage.getItem(storageKey($('recordDate').value));fill(s?JSON.parse(s):null);$('saveStatus').textContent=s?'保存済みの記録を表示しています。':'この日の記録はまだありません。'}
+function save(silent=false){let date=$('recordDate').value;try{localStorage.setItem(storageKey(date),JSON.stringify(read()))}catch(e){$('saveStatus').textContent='⚠️ 端末に保存できませんでした。空き容量やブラウザ設定をご確認ください。';return false}if(!silent)$('saveStatus').textContent='保存しました 🌸';renderAll();window.dispatchEvent(new CustomEvent('healthnote:saved',{detail:{date}}));return true}
+function load(){let s=localStorage.getItem(storageKey($('recordDate').value)),data=null;try{data=s?JSON.parse(s):null}catch(e){}fill(data);$('saveStatus').textContent=data?'保存済みの記録を表示しています。':'この日の記録はまだありません。'}
 $('saveBtn').onclick=()=>save();$('recordDate').onchange=load;
 $('plus').onclick=()=>{let n=+$('bowelCount').textContent+1;$('bowelCount').textContent=n;$('bowelCount').value=n;$('bowel').checked=true;save(true)};
 $('minus').onclick=()=>{let n=Math.max(0,+$('bowelCount').textContent-1);$('bowelCount').textContent=n;$('bowelCount').value=n;if(!n)$('bowel').checked=false;save(true)};
-$('clearBtn').onclick=()=>{if(confirm('この日の記録を削除しますか？')){localStorage.removeItem(storageKey($('recordDate').value));load();renderAll()}};
+$('clearBtn').onclick=()=>{let date=$('recordDate').value;if(confirm('この日の記録を削除しますか？\n（Google Driveの過去バックアップは削除されません）')){localStorage.removeItem(storageKey(date));load();renderAll();window.dispatchEvent(new CustomEvent('healthnote:deleted',{detail:{date}}))}};
 $('exportBtn').onclick=()=>{let blob=new Blob([JSON.stringify(records(),null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='体調記録.json';a.click();URL.revokeObjectURL(a.href)};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===b.dataset.tab));renderAll()});
 document.querySelectorAll('.analysis-toggle').forEach(b=>b.addEventListener('click',()=>{let c=b.parentElement.nextElementSibling,open=c.hidden;c.hidden=!open;b.setAttribute('aria-expanded',String(open));b.querySelector('span').textContent=open?'－':'＋'}));
@@ -172,5 +172,5 @@ function renderMeds(){let r=records(),dates=Object.keys(r).sort(),range=$('medRa
 $('medRange').onchange=renderMeds;$('analysisRange').onchange=renderAnalysis;function renderAll(){renderCalendar();renderAnalysis();renderMeds();weatherMarks()}
 load();renderAll();
 </script>
- <script src="./health_note_drive_sync.js"></script>
+ <script src="./health_note_drive_sync.js?v=20261223-safe-backup-2"></script>
 </body></html>

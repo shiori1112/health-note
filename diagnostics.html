@@ -42,7 +42,7 @@ ul{padding-left:22px}li{margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anyw
    try{
      for(let i=0;i<localStorage.length;i++){
        const key=localStorage.key(i);
-       if(key && key.startsWith('healthnote_')){
+       if(key && /^healthnote_\d{4}-\d{2}-\d{2}$/.test(key)){
          const raw=localStorage.getItem(key);
          try{snapshot[key.slice('healthnote_'.length)]=JSON.parse(raw);keys.push(key);}
          catch(e){snapshot[key.slice('healthnote_'.length)]={_parseError:true,_raw:raw};keys.push(key);}
@@ -50,7 +50,7 @@ ul{padding-left:22px}li{margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anyw
      }
      const dates=Object.keys(snapshot).sort();
      $('count').textContent=dates.length+'日分';
-     $('message').textContent=dates.length?'このページと同じ保存領域に記録データが見つかりました。':'healthnote_ で始まる記録データは見つかりませんでした。';
+     $('message').textContent=dates.length?'このページと同じ保存領域に記録データが見つかりました。':'日付形式の記録データは見つかりませんでした。';
      $('message').className=dates.length?'good':'warn';
      $('dates').innerHTML=dates.length?dates.map(d=>'<li>'+escapeHtml(d)+(snapshot[d]?(' — '+Object.keys(snapshot[d]).length+'項目'):'')+'</li>').join(''):'<li>該当データなし</li>';
      $('download').disabled=!dates.length;
