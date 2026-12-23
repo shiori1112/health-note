@@ -112,6 +112,23 @@ assert.equal(result.ok, false);
 assert.equal(B.readLocalRecords().count, 3, 'local records intact after network failure');
 assert.equal(JSON.parse(store.get('healthNoteBackupMetaV2')).pendingBackup, true);
 
+// バックアップ状況の警告判定（表示のみ）
+const NOW = new Date('2026-12-24T12:00:00+09:00').getTime();
+let health = B.evaluateBackupHealth({now:NOW, localCount:10, lastVerifiedAt:'2026-12-24T10:00:00+09:00', lastVerifiedCount:10, maxKnownCount:10});
+assert.equal(health.warnings.length, 0, 'fresh backup: no warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:10, lastVerifiedAt:'2026-12-16T12:00:00+09:00', lastVerifiedCount:10, maxKnownCount:10});
+assert.equal(health.warnings.map(w=>w.code).join(','), 'stale', '8 days old: stale warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:10, lastVerifiedAt:'2026-12-17T12:00:00+09:00', lastVerifiedCount:10, maxKnownCount:10});
+assert.equal(health.warnings.map(w=>w.code).join(','), 'stale', 'exactly 7 days: stale warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:0, lastVerifiedAt:'2026-12-24T10:00:00+09:00', lastVerifiedCount:10, maxKnownCount:10});
+assert.equal(health.warnings.map(w=>w.code).join(','), 'empty', 'zero records: empty warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:2, lastVerifiedAt:'2026-12-24T10:00:00+09:00', lastVerifiedCount:20, maxKnownCount:20});
+assert.equal(health.warnings.map(w=>w.code).join(','), 'sudden-drop', '20 to 2: sudden-drop warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:19, lastVerifiedAt:'2026-12-24T10:00:00+09:00', lastVerifiedCount:20, maxKnownCount:20});
+assert.equal(health.warnings.length, 0, 'one day deleted: no warning');
+health = B.evaluateBackupHealth({now:NOW, localCount:3, lastVerifiedAt:null, lastVerifiedCount:null, maxKnownCount:3});
+assert.equal(health.warnings.map(w=>w.code).join(','), 'never', 'no backup yet: warning');
+
 console.log('ALL BACKUP SAFETY TESTS PASSED');
 
 process.exit(0);

@@ -144,6 +144,34 @@
     return m ? Number(m[1]) : null;
   }
 
+  const STALE_BACKUP_DAYS = 7;
+
+  // バックアップ状況の警告判定（表示のみ。記録やバックアップは変更しない）。
+  // 基準: 最終バックアップから7日以上で「古い」、端末内0件、
+  // 以前の最大件数から3日分以上減った、または5日分以上あったのに8割未満で「急減」。
+  function evaluateBackupHealth({ now = Date.now(), localCount = null, lastVerifiedAt = null, lastVerifiedCount = null, maxKnownCount = 0 } = {}) {
+    const warnings = [];
+    const lastTime = lastVerifiedAt ? new Date(lastVerifiedAt).getTime() : NaN;
+    const hasBackup = Number.isFinite(lastTime);
+    const ageDays = hasBackup ? Math.floor((now - lastTime) / 86400000) : null;
+    if (localCount === 0) {
+      warnings.push({ code: 'empty', message: '端末内の記録が0日分です。空のバックアップは作成しません。Googleに接続して、Driveの過去バックアップから復元してください。' });
+    }
+    if (!hasBackup) {
+      warnings.push({ code: 'never', message: 'Driveへのバックアップ成功がまだ確認できていません。Googleアカウントに接続してバックアップしてください。' });
+    } else if (ageDays >= STALE_BACKUP_DAYS) {
+      warnings.push({ code: 'stale', message: `最終バックアップから${ageDays}日たっています（${STALE_BACKUP_DAYS}日以上で警告）。Googleに再接続してバックアップしてください。` });
+    }
+    const reference = Math.max(maxKnownCount || 0, lastVerifiedCount || 0);
+    if (Number.isInteger(localCount) && localCount > 0 && reference > localCount) {
+      const missing = reference - localCount;
+      if (missing >= 3 || (reference >= 5 && localCount < reference * 0.8)) {
+        warnings.push({ code: 'sudden-drop', message: `記録が以前の${reference}日分から${localCount}日分に大きく減っています（3日分以上の減少、または以前の8割未満で警告）。自動バックアップは停止します。先に復元を確認してください。` });
+      }
+    }
+    return { warnings, hasBackup, ageDays, reference };
+  }
+
   /* ---------- メタ情報 ---------- */
 
   function readMeta() {
@@ -295,12 +323,30 @@
       lines.push(`端末内の記録：${lastLocalCount}日分${idbAvailable && lastIdbCount !== null ? `（IndexedDB複製：${lastIdbCount}日分）` : ''}`);
     }
     if (meta.lastVerifiedAt) {
-      lines.push(`Drive最終バックアップ成功：${meta.lastVerifiedCount ?? '?'}日分（${meta.lastVerifiedAt}）`);
+      lines.push(`最終バックアップ：${meta.lastVerifiedAt}／${meta.lastVerifiedCount ?? '?'}日分`);
+    } else {
+      lines.push('最終バックアップ：まだ確認できていません');
     }
     if (meta.pendingBackup) lines.push('未送信の変更があります。接続でき次第バックアップします。');
     if (statusMessage) lines.push(statusMessage);
     el.textContent = lines.join('\n');
     el.style.color = statusIsError ? '#a33b54' : '#967d87';
+    const warnEl = $('driveBackupWarning');
+    if (warnEl) {
+      const health = evaluateBackupHealth({
+        localCount: lastLocalCount,
+        lastVerifiedAt: meta.lastVerifiedAtIso || meta.lastVerifiedAt || null,
+        lastVerifiedCount: meta.lastVerifiedCount ?? null,
+        maxKnownCount: meta.maxKnownCount || 0
+      });
+      if (health.warnings.length) {
+        warnEl.hidden = false;
+        warnEl.textContent = health.warnings.map(w => `⚠️ ${w.message}`).join('\n');
+      } else {
+        warnEl.hidden = true;
+        warnEl.textContent = '';
+      }
+    }
     const connectBtn = $('driveConnectBtn');
     if (connectBtn) {
       connectBtn.textContent = accessToken
@@ -326,7 +372,9 @@
         <select id="driveBackupSelect" aria-label="復元するバックアップ" style="max-width:100%"></select>
         <button class="secondary" type="button" id="driveRestoreBtn">選んだバックアップから復元</button>
       </div>
-      <div class="status" id="driveBackupStatus" aria-live="polite" style="white-space:pre-wrap"></div>`;
+      <div id="driveBackupWarning" role="alert" hidden style="white-space:pre-wrap;background:#fdf0f3;border:1px solid #e5a3b4;border-radius:10px;padding:10px 12px;margin:8px 0;color:#8c2f47;font-weight:600"></div>
+      <div class="status" id="driveBackupStatus" aria-live="polite" style="white-space:pre-wrap"></div>
+      <p class="hint">警告の基準：最終バックアップから7日以上、端末内の記録が0日分、または記録が以前より3日分以上減った（以前が5日分以上なら8割未満も含む）ときに表示します。</p>`;
     saveActions.insertAdjacentElement('afterend', card);
     $('driveConnectBtn').addEventListener('click', connect);
     $('driveBackupBtn').addEventListener('click', () => {
@@ -570,6 +618,7 @@
       writeMeta({
         pendingBackup: false,
         lastVerifiedAt: when,
+        lastVerifiedAtIso: now.toISOString(),
         lastVerifiedCount: local.count,
         lastVerifiedHash: hash,
         lastVerifiedFileId: created.id,
@@ -799,7 +848,7 @@
 
   // テスト・診断用（記録内容は含まない）
   window.HealthNoteBackup = {
-    sanitizeRecords, validateBackupData, decideBackup, mergeRecords,
+    sanitizeRecords, validateBackupData, decideBackup, mergeRecords, evaluateBackupHealth,
     backupFileName, parseCountFromName, readLocalRecords, uploadBackup,
     _setAccessTokenForTest: token => { accessToken = token; }
   };
